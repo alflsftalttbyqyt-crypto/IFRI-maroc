@@ -1,0 +1,6 @@
+{
+  "name": "IFRI — Errachidia Housing",
+  "description": "Bilingual Arabic/French platform connecting students, housing seekers, and landlords for housing rentals in Errachidia, Morocco.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -53,6 +53,7 @@ export interface User {
   phone: string;
   role: UserRole;
   passwordHash?: string;
+  authProvider?: 'google' | 'email';
 }
 
 export interface MediaItem {
@@ -131,6 +132,7 @@ export interface BlockedUserRecord {
 export interface Inquiry {
   id: string;
   listingId: string;
+  landlordId?: string;
   studentId: string;
   studentName: string;
   studentPhone: string;

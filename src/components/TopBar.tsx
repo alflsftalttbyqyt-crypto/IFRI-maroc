@@ -3,6 +3,7 @@ import { Globe, Menu, ShieldCheck, X } from 'lucide-react';
 import { Language, PageView, User, UserRole } from '../types/housing';
 import { Translations } from '../i18n/translations';
 import { getVisibleSpaces } from '../utils/listings';
+import { PWAInstallButton } from './PWAInstallButton';
 
 const ADMIN_OWNER_EMAIL = 'lhcenoukhwawou500@gmail.com';
 
@@ -127,8 +128,11 @@ export function TopBar({
           )}
         </nav>
 
-        {/* Zone 3: Language Switcher + Primary Action */}
-        <div className="flex items-center gap-3 shrink-0">
+        {/* Zone 3: Language Switcher + PWA Install + Primary Action */}
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="hidden sm:flex items-center">
+            <PWAInstallButton lang={lang} t={t} compact />
+          </div>
           <button
             type="button"
             onClick={onToggleLanguage}
@@ -246,6 +250,9 @@ export function TopBar({
               {t.director.displayName}
             </span>
           </button>
+          <div className="pt-1 flex items-center justify-start">
+            <PWAInstallButton lang={lang} t={t} />
+          </div>
           <div className="pt-2 border-t border-slate-100">
             {user ? (
               <button

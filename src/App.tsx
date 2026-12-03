@@ -1,4 +1,22 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
+import { auth } from './firebase';
+import {
+  createInquiryFirestore,
+  createListingFirestore,
+  deleteListingFirestore,
+  markInquiryRepliedFirestore,
+  signOutFirebaseUser,
+  submitReportFirestore,
+  subscribeLandlordInquiriesFirestore,
+  subscribeOwnerListingsFirestore,
+  subscribePublicApprovedListingsFirestore,
+  subscribeStudentInquiriesFirestore,
+  subscribeUserFavoritesFirestore,
+  syncFirebaseUserProfile,
+  toggleFavoriteFirestore,
+  updateListingFirestore,
+} from './services/firestoreService';
 import { TRANSLATIONS } from './i18n/translations';
 import {
   Inquiry,
@@ -39,6 +57,9 @@ import { StudentDashboardView } from './components/StudentDashboardView';
 import { LandlordDashboardView } from './components/LandlordDashboardView';
 import { AdminDashboardView } from './components/AdminDashboardView';
 import { DirectorProfileModal } from './components/DirectorProfileModal';
+import { TermsPrivacyModal } from './components/TermsPrivacyModal';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { OfflineIndicator } from './components/OfflineIndicator';
 
 export default function App() {
   const [lang, setLang] = useState<Language>(() => loadLanguage());
@@ -50,13 +71,20 @@ export default function App() {
   const [previousPage, setPreviousPage] = useState<PageView>('search');
   const [revertedNoticeText, setRevertedNoticeText] = useState<string>('');
 
-  // Strictly separated: publicListings holds ONLY server-approved listings;
+  // Strictly separated: serverPublicListings + firestorePublicListings hold ONLY approved listings;
   // ownerListings holds the signed-in owner's pending/approved/rejected listings.
-  const [publicListings, setPublicListings] = useState<Listing[]>([]);
-  const [ownerListings, setOwnerListings] = useState<Listing[]>([]);
+  const [serverPublicListings, setServerPublicListings] = useState<Listing[]>([]);
+  const [firestorePublicListings, setFirestorePublicListings] = useState<Listing[]>([]);
+  const [serverOwnerListings, setServerOwnerListings] = useState<Listing[]>([]);
+  const [firestoreOwnerListings, setFirestoreOwnerListings] = useState<Listing[]>([]);
   const [ownerBlocked, setOwnerBlocked] = useState(false);
 
+  const [authReady, setAuthReady] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [termsOpen, setTermsOpen] = useState(false);
+
   const [inquiries, setInquiries] = useState<Inquiry[]>(() => loadInquiries());
+  const [firestoreInquiries, setFirestoreInquiries] = useState<Inquiry[]>([]);
   const [users, setUsers] = useState<User[]>(() => loadUsers());
   const [currentUser, setCurrentUser] = useState<User | null>(() => loadCurrentUser());
   const [favorites, setFavorites] = useState<string[]>(() => loadFavorites());
@@ -69,21 +97,119 @@ export default function App() {
 
   const t = TRANSLATIONS[lang];
 
+  const publicListings = useMemo(() => {
+    const map = new Map<string, Listing>();
+    for (const item of firestorePublicListings) {
+      map.set(item.id, item);
+    }
+    for (const item of serverPublicListings) {
+      if (!map.has(item.id)) map.set(item.id, item);
+    }
+    return filterPublicApprovedListings(Array.from(map.values())).sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }, [firestorePublicListings, serverPublicListings]);
+
+  const ownerListings = useMemo(() => {
+    const map = new Map<string, Listing>();
+    for (const item of firestoreOwnerListings) {
+      map.set(item.id, item);
+    }
+    for (const item of serverOwnerListings) {
+      if (!map.has(item.id)) map.set(item.id, item);
+    }
+    return Array.from(map.values()).sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }, [firestoreOwnerListings, serverOwnerListings]);
+
+  const activeInquiries = useMemo(() => {
+    if (!firebaseUser) return inquiries;
+    const map = new Map<string, Inquiry>();
+    for (const item of firestoreInquiries) {
+      map.set(item.id, item);
+    }
+    for (const item of inquiries) {
+      if (!map.has(item.id)) map.set(item.id, item);
+    }
+    return Array.from(map.values()).sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }, [firebaseUser, firestoreInquiries, inquiries]);
+
   const refreshPublicListings = useCallback(async () => {
     const approved = await fetchPublicListings();
-    setPublicListings(filterPublicApprovedListings(approved));
+    setServerPublicListings(filterPublicApprovedListings(approved));
   }, []);
 
   const refreshOwnerListings = useCallback(async (user: User | null) => {
     if (!user) {
-      setOwnerListings([]);
+      setServerOwnerListings([]);
       setOwnerBlocked(false);
       return;
     }
     const result = await fetchOwnerListings(user.id, user.email);
-    setOwnerListings(result.listings);
+    setServerOwnerListings(result.listings);
     setOwnerBlocked(result.blocked);
   }, []);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (fbUser) => {
+      setFirebaseUser(fbUser);
+      setAuthReady(true);
+      if (fbUser) {
+        try {
+          const synced = await syncFirebaseUserProfile(fbUser);
+          if (synced.ok) {
+            setCurrentUser(synced.user);
+            setPreferredRole(synced.user.role);
+          } else if (synced.blocked) {
+            setOwnerBlocked(true);
+            setCurrentUser(null);
+          }
+        } catch {
+          // Keep existing user state if offline
+        }
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  // Attach Firestore real-time listeners ONLY when auth is ready and Firebase user is signed in
+  useEffect(() => {
+    if (!authReady || !firebaseUser) {
+      setFirestorePublicListings([]);
+      setFirestoreOwnerListings([]);
+      setFirestoreInquiries([]);
+      return;
+    }
+    const unsubPublic = subscribePublicApprovedListingsFirestore(setFirestorePublicListings);
+    const unsubOwner = subscribeOwnerListingsFirestore(
+      firebaseUser.uid,
+      setFirestoreOwnerListings
+    );
+    const unsubFavs = subscribeUserFavoritesFirestore(firebaseUser.uid, setFavorites);
+    const unsubStudentInq = subscribeStudentInquiriesFirestore(firebaseUser.uid, (list) => {
+      setFirestoreInquiries((prev) => {
+        const other = prev.filter((i) => i.landlordId === firebaseUser.uid && i.studentId !== firebaseUser.uid);
+        return [...list, ...other];
+      });
+    });
+    const unsubLandlordInq = subscribeLandlordInquiriesFirestore(firebaseUser.uid, (list) => {
+      setFirestoreInquiries((prev) => {
+        const other = prev.filter((i) => i.studentId === firebaseUser.uid && i.landlordId !== firebaseUser.uid);
+        return [...other, ...list];
+      });
+    });
+
+    return () => {
+      unsubPublic();
+      unsubOwner();
+      unsubFavs();
+      unsubStudentInq();
+      unsubLandlordInq();
+    };
+  }, [authReady, firebaseUser]);
 
   useEffect(() => {
     void refreshPublicListings();
@@ -209,12 +335,16 @@ export default function App() {
   };
 
   const handleToggleSave = (id: string) => {
+    const shouldSave = !favorites.includes(id);
     setFavorites((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+      shouldSave ? [...prev, id] : prev.filter((item) => item !== id)
     );
+    if (firebaseUser) {
+      void toggleFavoriteFirestore(firebaseUser.uid, id, shouldSave);
+    }
   };
 
-  const handleSendInquiry = (payload: {
+  const handleSendInquiry = async (payload: {
     listingId: string;
     studentName: string;
     studentPhone: string;
@@ -222,9 +352,21 @@ export default function App() {
     moveInDate: string;
     message: string;
   }) => {
+    const targetListing = publicListings.find((l) => l.id === payload.listingId);
+    const isFirestoreListing = firestorePublicListings.some((l) => l.id === payload.listingId);
+    if (firebaseUser && isFirestoreListing && targetListing) {
+      await createInquiryFirestore({
+        ...payload,
+        landlordId: targetListing.ownerId,
+        studentId: firebaseUser.uid,
+      });
+      return;
+    }
+
     const newInquiry: Inquiry = {
       id: `inq-${Date.now()}`,
       listingId: payload.listingId,
+      landlordId: targetListing?.ownerId,
       studentId: currentUser?.id || 'guest-student',
       studentName: payload.studentName,
       studentPhone: payload.studentPhone,
@@ -281,8 +423,11 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    void signOutFirebaseUser();
     setCurrentUser(null);
-    setOwnerListings([]);
+    setServerOwnerListings([]);
+    setFirestoreOwnerListings([]);
+    setFirestoreInquiries([]);
     setOwnerBlocked(false);
     setPreferredRole(null);
     setAuthMode('login');
@@ -296,6 +441,14 @@ export default function App() {
       'status' | 'rejectionReason' | 'reportsCount' | 'createdAt' | 'moderatedAt'
     >
   ): Promise<{ ok: true; listing: Listing } | { ok: false; error: string }> => {
+    if (firebaseUser) {
+      if (ownerBlocked) {
+        return { ok: false, error: t.moderation.accountBlockedError };
+      }
+      const created = await createListingFirestore(draft, firebaseUser.uid);
+      return { ok: true, listing: created };
+    }
+
     const res = await createListingOnServer(draft);
     if (!res.ok) {
       const msg =
@@ -316,6 +469,23 @@ export default function App() {
     if (!currentUser) {
       return { ok: false, error: t.auth.accountGateTitle };
     }
+    const isFsOwned = firestoreOwnerListings.some((l) => l.id === id);
+    if (firebaseUser && isFsOwned) {
+      await updateListingFirestore(id, firebaseUser.uid, patch);
+      const existing = firestoreOwnerListings.find((l) => l.id === id);
+      return {
+        ok: true,
+        listing: {
+          ...(existing as Listing),
+          ...patch,
+          status:
+            Object.keys(patch).length === 1 && 'available' in patch
+              ? (existing?.status ?? 'pending')
+              : 'pending',
+        },
+      };
+    }
+
     const res = await updateListingOnServer(id, currentUser.id, currentUser.email, patch);
     if (!res.ok) {
       const msg =
@@ -328,12 +498,31 @@ export default function App() {
 
   const handleDeleteListing = async (id: string) => {
     if (!currentUser) return;
-    await deleteListingOnServer(id, currentUser.id, currentUser.email);
+    const isFsOwned = firestoreOwnerListings.some((l) => l.id === id);
+    if (firebaseUser && isFsOwned) {
+      await deleteListingFirestore(id);
+    } else {
+      await deleteListingOnServer(id, currentUser.id, currentUser.email);
+    }
     setFavorites((prev) => prev.filter((fav) => fav !== id));
     await Promise.all([refreshPublicListings(), refreshOwnerListings(currentUser)]);
   };
 
   const handleReportListing = async (listingId: string, reason: string) => {
+    const fsTarget = firestorePublicListings.find((l) => l.id === listingId);
+    if (firebaseUser && fsTarget) {
+      const res = await submitReportFirestore(
+        fsTarget,
+        reason,
+        firebaseUser.uid,
+        firebaseUser.email || currentUser?.email || ''
+      );
+      if (res.revertedToPending) {
+        setRevertedNoticeText(t.moderation.reportRevertedNotice);
+      }
+      return { ok: true, revertedToPending: res.revertedToPending, reportsCount: res.reportsCount };
+    }
+
     const res = await reportListingOnServer(listingId, reason, currentUser?.email);
     if (res.ok && res.revertedToPending) {
       setRevertedNoticeText(t.moderation.reportRevertedNotice);
@@ -343,6 +532,10 @@ export default function App() {
   };
 
   const handleMarkInquiryReplied = (id: string) => {
+    if (firebaseUser && firestoreInquiries.some((i) => i.id === id)) {
+      void markInquiryRepliedFirestore(id);
+      return;
+    }
     setInquiries((prev) =>
       prev.map((inq) => (inq.id === id ? { ...inq, status: 'replied' } : inq))
     );
@@ -351,15 +544,17 @@ export default function App() {
   // Protected /admin moderation route works independently of student/landlord gate
   if (isAdminRoute) {
     return (
-      <AdminDashboardView
-        lang={lang}
-        t={t}
-        onToggleLanguage={handleToggleLanguage}
-        onExitAdmin={exitAdmin}
-        onModerationMutated={async () => {
-          await Promise.all([refreshPublicListings(), refreshOwnerListings(currentUser)]);
-        }}
-      />
+      <ErrorBoundary lang={lang}>
+        <AdminDashboardView
+          lang={lang}
+          t={t}
+          onToggleLanguage={handleToggleLanguage}
+          onExitAdmin={exitAdmin}
+          onModerationMutated={async () => {
+            await Promise.all([refreshPublicListings(), refreshOwnerListings(currentUser)]);
+          }}
+        />
+      </ErrorBoundary>
     );
   }
 
@@ -370,28 +565,32 @@ export default function App() {
 
   if (!currentUser) {
     return (
-      <AuthGateView
-        mode={authMode}
-        lang={lang}
-        t={t}
-        users={users}
-        defaultRole={preferredRole ?? 'student'}
-        externalStatusMessage={passwordResetNotice}
-        onToggleLanguage={handleToggleLanguage}
-        onSwitchMode={(nextMode) => {
-          if (nextMode !== 'login') {
-            setPasswordResetNotice('');
-          }
-          setAuthMode(nextMode);
-        }}
-        onAuthSuccess={handleAuthSuccess}
-        onResetPassword={handleResetPassword}
-      />
+      <ErrorBoundary lang={lang}>
+        <AuthGateView
+          mode={authMode}
+          lang={lang}
+          t={t}
+          users={users}
+          defaultRole={preferredRole ?? 'student'}
+          externalStatusMessage={passwordResetNotice}
+          onToggleLanguage={handleToggleLanguage}
+          onSwitchMode={(nextMode) => {
+            if (nextMode !== 'login') {
+              setPasswordResetNotice('');
+            }
+            setAuthMode(nextMode);
+          }}
+          onAuthSuccess={handleAuthSuccess}
+          onResetPassword={handleResetPassword}
+        />
+        <OfflineIndicator t={t} />
+      </ErrorBoundary>
     );
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-slate-900">
+    <ErrorBoundary lang={lang}>
+      <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-slate-900">
       <TopBar
         lang={lang}
         t={t}
@@ -505,7 +704,7 @@ export default function App() {
             user={currentUser}
             listings={publicListings}
             favorites={favorites}
-            inquiries={inquiries}
+            inquiries={activeInquiries}
             onSelectListing={handleSelectListing}
             onToggleSave={handleToggleSave}
             onExploreSearch={() => navigate('search')}
@@ -523,7 +722,7 @@ export default function App() {
             user={currentUser}
             listings={ownerListings}
             isBlocked={ownerBlocked}
-            inquiries={inquiries}
+            inquiries={activeInquiries}
             onCreateListing={handleCreateListing}
             onUpdateListing={handleUpdateListing}
             onDeleteListing={handleDeleteListing}
@@ -585,8 +784,16 @@ export default function App() {
           </div>
 
           {/* Bottom Legal Bar */}
-          <div className="pt-6 border-t border-slate-100 text-xs text-slate-500">
+          <div className="pt-6 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
             <span>{t.footer.rights}</span>
+            <button
+              type="button"
+              onClick={() => setTermsOpen(true)}
+              data-testid="footer-terms-btn"
+              className="font-semibold text-teal-800 hover:underline cursor-pointer"
+            >
+              {t.footer.termsLink}
+            </button>
           </div>
         </div>
       </footer>
@@ -597,6 +804,15 @@ export default function App() {
         t={t}
         onClose={() => setDirectorOpen(false)}
       />
-    </div>
+
+      <TermsPrivacyModal
+        open={termsOpen}
+        lang={lang}
+        t={t}
+        onClose={() => setTermsOpen(false)}
+      />
+      <OfflineIndicator t={t} />
+      </div>
+    </ErrorBoundary>
   );
 }

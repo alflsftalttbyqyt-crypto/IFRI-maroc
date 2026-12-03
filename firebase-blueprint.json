@@ -1,0 +1,438 @@
+{
+  "entities": {
+    "UserPublic": {
+      "title": "UserPublic",
+      "description": "Public display profile and role for an authenticated IFRI user (non-PII).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["student", "landlord"],
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "name", "role", "createdAt", "updatedAt"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Isolated PII profile record (email, phone, verification status) readable only by the user or admin.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "emailVerified": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "email", "phone", "emailVerified", "updatedAt"]
+    },
+    "ListingFavorite": {
+      "title": "ListingFavorite",
+      "description": "Saved favorite listing pointer scoped under a user's subcollection.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "listingId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "listingId", "createdAt"]
+    },
+    "Listing": {
+      "title": "Listing",
+      "description": "Errachidia rental housing listing subject to strict manual pre-moderation.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "city": {
+          "type": "string",
+          "enum": ["Errachidia"],
+          "maxLength": 32
+        },
+        "district": {
+          "type": "string",
+          "enum": [
+            "hay_mohammadi",
+            "targa_jedida",
+            "boutalamine",
+            "ain_el_ati",
+            "hay_massira",
+            "centre_ville",
+            "hay_lhabitat",
+            "oulad_el_haj",
+            "route_meknes",
+            "pres_fste"
+          ],
+          "maxLength": 40
+        },
+        "addressAr": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "addressFr": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "titleAr": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 160
+        },
+        "titleFr": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 160
+        },
+        "descriptionAr": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 2500
+        },
+        "descriptionFr": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 2500
+        },
+        "priceMAD": {
+          "type": "number"
+        },
+        "rooms": {
+          "type": "number"
+        },
+        "propertyType": {
+          "type": "string",
+          "enum": ["studio", "room", "apartment", "house", "shared"],
+          "maxLength": 32
+        },
+        "amenities": {
+          "type": "array"
+        },
+        "photos": {
+          "type": "array"
+        },
+        "videos": {
+          "type": "array"
+        },
+        "coordinates": {
+          "type": "object"
+        },
+        "contact": {
+          "type": "object"
+        },
+        "available": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"],
+          "maxLength": 20
+        },
+        "rejectionReason": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "reportsCount": {
+          "type": "number"
+        },
+        "legalConfirmed": {
+          "type": "boolean"
+        },
+        "moderatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastReportedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "ownerName",
+        "city",
+        "district",
+        "addressAr",
+        "addressFr",
+        "titleAr",
+        "titleFr",
+        "descriptionAr",
+        "descriptionFr",
+        "priceMAD",
+        "rooms",
+        "propertyType",
+        "amenities",
+        "photos",
+        "videos",
+        "coordinates",
+        "contact",
+        "available",
+        "status",
+        "reportsCount",
+        "legalConfirmed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Inquiry": {
+      "title": "Inquiry",
+      "description": "Visit or booking inquiry sent by a student to a listing owner.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "listingId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "landlordId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "studentPhone": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 40
+        },
+        "studentEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "message": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 1500
+        },
+        "moveInDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "replied"],
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "listingId",
+        "landlordId",
+        "studentId",
+        "studentName",
+        "studentPhone",
+        "studentEmail",
+        "message",
+        "moveInDate",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ListingReport": {
+      "title": "ListingReport",
+      "description": "Public safety report submitted against an approved listing.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "listingId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reporterId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reporterEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "listingId", "reporterId", "reporterEmail", "reason", "createdAt"]
+    },
+    "BlockedUserRecord": {
+      "title": "BlockedUserRecord",
+      "description": "Admin-managed blocklist entry preventing banned accounts from creating or editing listings.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "blockedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "email", "reason", "blockedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Admin membership record managed server-side / console-side.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "maxLength": 20
+        }
+      },
+      "required": ["email", "role"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublic" },
+      "description": "Non-PII public user profile and role."
+    },
+    "/users/{userId}/private/info": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Isolated user PII (email, phone)."
+    },
+    "/users/{userId}/favorites/{listingId}": {
+      "schema": { "$ref": "#/entities/ListingFavorite" },
+      "description": "User-saved favorite listings."
+    },
+    "/listings/{listingId}": {
+      "schema": { "$ref": "#/entities/Listing" },
+      "description": "Errachidia housing listings with strict pre-moderation."
+    },
+    "/inquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/Inquiry" },
+      "description": "Student visit requests linked to an approved listing and landlord."
+    },
+    "/listingReports/{reportId}": {
+      "schema": { "$ref": "#/entities/ListingReport" },
+      "description": "Safety reports submitted by verified users."
+    },
+    "/blockedUsers/{blockId}": {
+      "schema": { "$ref": "#/entities/BlockedUserRecord" },
+      "description": "Banned user accounts."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Authorized admin UIDs."
+    }
+  }
+}

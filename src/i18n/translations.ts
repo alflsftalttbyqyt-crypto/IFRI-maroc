@@ -181,6 +181,10 @@ export interface Translations {
     gatePoint1: string;
     gatePoint2: string;
     gatePoint3: string;
+    googleSignInBtn: string;
+    googleSigningInBtn: string;
+    orDivider: string;
+    googlePopupError: string;
   };
   studentDash: {
     title: string;
@@ -291,6 +295,21 @@ export interface Translations {
     tagline: string;
     scope: string;
     rights: string;
+    termsLink: string;
+  };
+  legal: {
+    modalTitle: string;
+    lastUpdated: string;
+    introNotice: string;
+    closeBtn: string;
+    section1Title: string;
+    section1Body: string;
+    section2Title: string;
+    section2Body: string;
+    section3Title: string;
+    section3Body: string;
+    section4Title: string;
+    section4Body: string;
   };
   director: {
     roleBadge: string;
@@ -360,6 +379,18 @@ export interface Translations {
     adminUnblockBtn: string;
     adminReportsBadge: string;
     adminBlockedUsersEmpty: string;
+    adminGoogleBtn: string;
+    adminStarterSeedBtn: string;
+    adminStarterSeedDone: string;
+  };
+  pwa: {
+    installBtn: string;
+    iosInstallBtn: string;
+    iosTitle: string;
+    iosStep1: string;
+    iosStep2: string;
+    close: string;
+    offlineNotice: string;
   };
 }
 
@@ -555,6 +586,10 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       gatePoint1: 'عروض حقيقية وموثقة في أحياء مدينة الرشيدية فقط',
       gatePoint2: 'خريطة تفاعلية دقيقة وتواصل مباشر مع أصحاب المنازل',
       gatePoint3: 'حماية الحساب وتفعيله برمز تحقق عبر بريدك الإلكتروني',
+      googleSignInBtn: 'المتابعة بحساب Google',
+      googleSigningInBtn: 'جارٍ تسجيل الدخول عبر Google...',
+      orDivider: 'أو عبر البريد الإلكتروني',
+      googlePopupError: 'تعذر إتمام تسجيل الدخول عبر Google. يرجى السماح بالنوافذ المنبثقة والمحاولة مجددًا.',
     },
     studentDash: {
       title: 'لوحة تحكم الطالب والباحث عن سكن',
@@ -686,6 +721,26 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       tagline: 'منصة IFRI لربط الطلاب والباحثين عن سكن بأصحاب المنازل في مدينة الرشيدية.',
       scope: 'خدمة مخصصة لمدينة الرشيدية ومناطقها — المغرب',
       rights: '© 2026 IFRI Errachidia. جميع الحقوق محفوظة.',
+      termsLink: 'شروط الاستخدام وسياسة الخصوصية',
+    },
+    legal: {
+      modalTitle: 'شروط الاستخدام وسياسة الخصوصية',
+      lastUpdated: 'آخر تحديث: نوفمبر 2026 — الرشيدية',
+      introNotice:
+        'منصة IFRI مخصصة حصرًا لكراء السكن داخل مدينة الرشيدية بين الطلبة والعائلات وأصحاب المنازل بدون وساطة أو سمسرة.',
+      closeBtn: 'إغلاق',
+      section1Title: '1. نطاق المنصة والوساطة',
+      section1Body:
+        'تعمل منصة IFRI كدليل إلكتروني لتسهيل التواصل المباشر بين الباحثين عن سكن وأصحاب المنازل في مدينة الرشيدية ومناطقها فقط، ولا تتدخل المنصة في إبرام العقود أو تحصيل مبالغ الكراء.',
+      section2Title: '2. سياسة المراجعة القبلية والمحتوى المقبول',
+      section2Body:
+        'تخضع جميع الإعلانات الجديدة أو المعدّلة (بما في ذلك الصور بصيغ JPG/PNG/WEBP والفيديو بصيغة MP4) لمراجعة يدوية إلزامية من طرف الإدارة قبل نشرها للعموم. يُمنع منعًا باتًا نشر أي محتوى فاضح أو مسيء أو مضلل أو غير قانوني، ويحق للإدارة رفض الإعلان أو حذفه نهائيًا مع حظر حساب المخالف.',
+      section3Title: '3. الخصوصية وحماية المعطيات الشخصية',
+      section3Body:
+        'تجمع المنصة فقط البيانات الضرورية لتشغيل الحساب (الاسم، البريد الإلكتروني، رقم الهاتف، وتفضيلات التواصل التي يختارها المالك علنًا). تُحفظ البيانات بشكل آمن ولا تُباع أو تُشارك مع أطراف تسويقية خارجية، ويمكن للمستخدم تعديل إعلاناته أو طلب حذف بياناته عبر مراسلة إدارة المنصة.',
+      section4Title: '4. مسؤولية المالك والباحث عن سكن',
+      section4Body:
+        'يتحمل صاحب المنزل كامل المسؤولية عن صحة المعلومات والصور والأسعار المنشورة. كما نوصي جميع الطلبة والباحثين عن سكن بمعاينة السكن ميدانيًا والتأكد من هوية المالك قبل دفع أي تسبيق أو توقيع عقد الكراء.',
     },
     director: {
       roleBadge: 'المدير',
@@ -765,6 +820,18 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       adminUnblockBtn: 'إلغاء الحظر',
       adminReportsBadge: 'بلاغات',
       adminBlockedUsersEmpty: 'لا توجد حسابات محظورة حاليًا.',
+      adminGoogleBtn: 'الدخول بحساب المدير عبر Google',
+      adminStarterSeedBtn: 'إضافة 3 نماذج إعلانات للرشيدية (للمراجعة)',
+      adminStarterSeedDone: 'تمت إضافة 3 إعلانات أولية إلى قائمة الانتظار للمراجعة والموافقة.',
+    },
+    pwa: {
+      installBtn: 'تثبيت التطبيق',
+      iosInstallBtn: 'تثبيت على الآيفون',
+      iosTitle: 'تثبيت IFRI على هاتف iPhone / iPad',
+      iosStep1: '1. اضغط على زر المشاركة (Share) في أسفل متصفح Safari.',
+      iosStep2: '2. اختر «إضافة إلى الشاشة الرئيسية» (Add to Home Screen).',
+      close: 'إغلاق',
+      offlineNotice: 'أنت غير متصل بالإنترنت — يتم عرض البيانات المحفوظة مؤقتًا.',
     },
   },
   fr: {
@@ -958,6 +1025,10 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       gatePoint1: 'Annonces réelles situées exclusivement à Errachidia',
       gatePoint2: 'Carte interactive et prise de contact directe avec les propriétaires',
       gatePoint3: 'Compte sécurisé et vérifié par code envoyé à votre e-mail',
+      googleSignInBtn: 'Continuer avec Google',
+      googleSigningInBtn: 'Connexion Google en cours...',
+      orDivider: 'ou par e-mail',
+      googlePopupError: 'Connexion Google interrompue. Veuillez autoriser les fenêtres pop-up et réessayer.',
     },
     studentDash: {
       title: 'Tableau de bord Étudiant',
@@ -1089,6 +1160,26 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       tagline: 'IFRI relie étudiants, chercheurs de logement et propriétaires à Errachidia.',
       scope: 'Service dédié à Errachidia et ses quartiers — Maroc',
       rights: '© 2026 IFRI Errachidia. Tous droits réservés.',
+      termsLink: 'Conditions d’utilisation & Confidentialité',
+    },
+    legal: {
+      modalTitle: 'Conditions d’utilisation & Politique de confidentialité',
+      lastUpdated: 'Dernière mise à jour : Novembre 2026 — Errachidia',
+      introNotice:
+        'La plateforme IFRI est strictement dédiée à la location de logements à Errachidia entre étudiants, familles et propriétaires, sans frais d’agence.',
+      closeBtn: 'Fermer',
+      section1Title: '1. Objet et périmètre d’IFRI',
+      section1Body:
+        'IFRI facilite la mise en relation directe entre chercheurs de logement et propriétaires situés exclusivement à Errachidia et ses quartiers. La plateforme n’intervient pas dans la signature des baux ni dans les paiements de loyer.',
+      section2Title: '2. Pré-modération et règles de contenu',
+      section2Body:
+        'Toute nouvelle annonce ou modification (y compris les photos JPG/PNG/WEBP et vidéos MP4) est soumise à une validation manuelle préalable de l’administrateur avant toute mise en ligne. Tout contenu explicite, offensant, trompeur ou illégal est strictement interdit et entraîne la suppression immédiate des fichiers et le bannissement du compte.',
+      section3Title: '3. Données personnelles et confidentialité',
+      section3Body:
+        'Seules les informations nécessaires au service (nom, e-mail, téléphone et préférences de contact choisies par le propriétaire) sont collectées. Elles ne sont jamais revendues à des tiers. Vous pouvez supprimer vos annonces ou demander la suppression de vos données auprès de l’administrateur.',
+      section4Title: '4. Responsabilité des utilisateurs',
+      section4Body:
+        'Les propriétaires sont responsables de l’exactitude des prix, descriptions et médias publiés. Les étudiants et locataires sont invités à visiter physiquement le logement et à vérifier l’identité du bailleur avant tout versement.',
     },
     director: {
       roleBadge: 'Directeur',
@@ -1168,6 +1259,18 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       adminUnblockBtn: 'Débloquer',
       adminReportsBadge: 'Signalements',
       adminBlockedUsersEmpty: 'Aucun compte bloqué pour le moment.',
+      adminGoogleBtn: 'Connexion Admin avec Google',
+      adminStarterSeedBtn: 'Créer 3 modèles d’annonces Errachidia (à réviser)',
+      adminStarterSeedDone: '3 annonces modèles ajoutées en attente de révision.',
+    },
+    pwa: {
+      installBtn: 'Installer l’app',
+      iosInstallBtn: 'Installer sur iOS',
+      iosTitle: 'Installer IFRI sur iPhone / iPad',
+      iosStep1: '1. Touchez le bouton Partager dans la barre Safari.',
+      iosStep2: '2. Faites défiler et touchez « Sur l’écran d’accueil ».',
+      close: 'Fermer',
+      offlineNotice: 'Hors ligne — données en cache affichées.',
     },
   },
 };

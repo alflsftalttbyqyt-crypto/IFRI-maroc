@@ -557,7 +557,13 @@ export class ModerationStore {
     id: string,
     options: { blockUser: boolean; reason?: string }
   ):
-    | { ok: true; deletedListingId: string; deletedFiles: number; blockedEmail: string | null }
+    | {
+        ok: true;
+        deletedListingId: string;
+        deletedFiles: number;
+        deletedMediaUrls: string[];
+        blockedEmail: string | null;
+      }
     | { ok: false; status: number; error: string } {
     const idx = this.state.listings.findIndex((l) => l.id === id);
     if (idx === -1) {
@@ -591,6 +597,7 @@ export class ModerationStore {
       ok: true,
       deletedListingId: id,
       deletedFiles,
+      deletedMediaUrls: mediaUrls,
       blockedEmail,
     };
   }

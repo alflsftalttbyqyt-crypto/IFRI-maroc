@@ -1,6 +1,5 @@
 import { useEffect } from 'react';
 import {
-  Calendar,
   GraduationCap,
   Mail,
   MapPin,
@@ -94,22 +93,12 @@ export function DirectorProfileModal({
 
             {/* Personal Info Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-xs space-y-1">
+              <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-xs sm:col-span-2 space-y-1">
                 <p className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
                   <UserIcon className="w-3.5 h-3.5 text-teal-800" aria-hidden="true" />
                   <span>{t.director.fullNameLabel}</span>
                 </p>
                 <p className="text-sm font-extrabold text-slate-950">{t.director.fullNameValue}</p>
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-xs space-y-1">
-                <p className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
-                  <Calendar className="w-3.5 h-3.5 text-teal-800" aria-hidden="true" />
-                  <span>{t.director.birthDateLabel}</span>
-                </p>
-                <p className="text-sm font-extrabold font-mono-num text-slate-950" dir="ltr">
-                  20 / 02 / 2005
-                </p>
               </div>
 
               <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-xs sm:col-span-2 space-y-1">

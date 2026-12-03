@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildModerationStatusEmailContent,
   buildVerificationEmailContent,
   EmailVerificationStore,
   escapeHtml,
   generateSixDigitCode,
   MailTransporter,
   resolveGmailCredentials,
+  sendListingModerationEmailViaGmail,
   sendVerificationEmailViaGmail,
   VERIFICATION_CODE_TTL_MS,
 } from './emailVerification.ts';
@@ -179,4 +181,56 @@ test('buildVerificationEmailContent generates localized password reset copy when
   assert.ok(frReset.subject.includes('Réinitialisation du mot de passe'));
   assert.ok(frReset.html.includes('654321'));
 });
+
+test('buildModerationStatusEmailContent escapes HTML and formats approved/rejected notices', () => {
+  const approvedAr = buildModerationStatusEmailContent({
+    ownerName: '<script>alert(1)</script>',
+    listingTitle: 'ستوديو قرب الكلية',
+    status: 'approved',
+    lang: 'ar',
+  });
+  assert.ok(approvedAr.subject.includes('تمت الموافقة'));
+  assert.ok(!approvedAr.html.includes('<script>'));
+  assert.ok(approvedAr.html.includes('&lt;script&gt;'));
+
+  const rejectedFr = buildModerationStatusEmailContent({
+    ownerName: 'Lahcen',
+    listingTitle: 'Studio Centre',
+    status: 'rejected',
+    reason: 'Photos floues',
+    lang: 'fr',
+  });
+  assert.ok(rejectedFr.subject.includes('Annonce refusée'));
+  assert.ok(rejectedFr.html.includes('Photos floues'));
+});
+
+test('sendListingModerationEmailViaGmail skips gracefully when SMTP credentials are absent and sends via mock transporter', async () => {
+  const missingRes = await sendListingModerationEmailViaGmail({
+    to: 'owner@example.com',
+    listingTitle: 'Appartement Targa',
+    status: 'approved',
+    gmailUser: '',
+    gmailAppPassword: '',
+  });
+  assert.equal(missingRes.ok, false);
+  assert.equal(missingRes.errorCode, 'missing_credentials');
+
+  let capturedSubject = '';
+  const okRes = await sendListingModerationEmailViaGmail({
+    to: 'owner@example.com',
+    listingTitle: 'Appartement Targa',
+    status: 'approved',
+    gmailUser: 'ifri.sender@gmail.com',
+    gmailAppPassword: 'abcd efgh ijkl mnop',
+    transporter: {
+      async sendMail(opts) {
+        capturedSubject = opts.subject;
+        return { messageId: '<ok-1>' };
+      },
+    },
+  });
+  assert.equal(okRes.ok, true);
+  assert.ok(capturedSubject.includes('Appartement Targa'));
+});
+
 

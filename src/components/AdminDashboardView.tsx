@@ -1,4 +1,5 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, User as FirebaseUser } from 'firebase/auth';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -13,12 +14,22 @@ import {
   Lock,
   LogOut,
   MapPin,
+  PlusCircle,
   ShieldCheck,
   Trash2,
   UserCheck,
   UserX,
   X,
 } from 'lucide-react';
+import { ADMIN_OWNER_EMAIL, auth, googleProvider } from '../firebase';
+import {
+  adminApproveListingFirestore,
+  adminCreateStarterTemplatesFirestore,
+  adminDeleteAndBanFirestore,
+  adminRejectListingFirestore,
+  adminUnblockUserFirestore,
+  fetchAdminDashboardFirestore,
+} from '../services/firestoreService';
 import {
   BlockedUserRecord,
   Language,
@@ -60,6 +71,7 @@ export function AdminDashboardView({
 }: AdminDashboardViewProps) {
   // Token kept strictly in React memory (never persisted in localStorage/sessionStorage)
   const [adminToken, setAdminToken] = useState<string>('');
+  const [firebaseAdminUser, setFirebaseAdminUser] = useState<FirebaseUser | null>(null);
   const [statusLoading, setStatusLoading] = useState(true);
   const [sessionStatus, setSessionStatus] = useState<AdminSessionStatus | null>(null);
 
@@ -71,12 +83,14 @@ export function AdminDashboardView({
 
   const [activeTab, setActiveTab] = useState<AdminTab>('pending');
   const [listings, setListings] = useState<Listing[]>([]);
+  const [firestoreIds, setFirestoreIds] = useState<Set<string>>(new Set());
   const [reports, setReports] = useState<ListingReport[]>([]);
   const [blockedUsers, setBlockedUsers] = useState<BlockedUserRecord[]>([]);
   const [counts, setCounts] = useState({ pending: 0, approved: 0, rejected: 0 });
   const [queueLoading, setQueueLoading] = useState(false);
   const [actionError, setActionError] = useState('');
   const [actionSuccess, setActionSuccess] = useState('');
+  const [seedingStarters, setSeedingStarters] = useState(false);
 
   // Per-listing interactive state (reject reason drawer, delete & ban confirmation, gallery lightbox)
   const [rejectOpenId, setRejectOpenId] = useState<string | null>(null);
@@ -88,6 +102,19 @@ export function AdminDashboardView({
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const BackIcon = lang === 'ar' ? ArrowRight : ArrowLeft;
+  const isGoogleAdmin = Boolean(
+    firebaseAdminUser &&
+      firebaseAdminUser.emailVerified &&
+      firebaseAdminUser.email?.toLowerCase() === ADMIN_OWNER_EMAIL.toLowerCase()
+  );
+  const isAuthenticatedAdmin = Boolean((adminToken && sessionStatus?.authenticated) || isGoogleAdmin);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (fbUser) => {
+      setFirebaseAdminUser(fbUser);
+    });
+    return () => unsub();
+  }, []);
 
   const fetchSessionStatus = useCallback(async (token: string) => {
     setStatusLoading(true);
@@ -111,33 +138,68 @@ export function AdminDashboardView({
   }, []);
 
   const fetchQueue = useCallback(
-    async (token: string, tab: AdminTab) => {
-      if (!token) return;
+    async (token: string, googleAdmin: boolean, tab: AdminTab) => {
+      if (!token && !googleAdmin) return;
       setQueueLoading(true);
       setActionError('');
       try {
         const statusParam = tab === 'blocked' ? 'all' : tab;
-        const res = await fetch(`/api/admin/queue?status=${statusParam}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (res.status === 401) {
-          setAdminToken('');
-          await fetchSessionStatus('');
-          return;
+        let combinedListings: Listing[] = [];
+        let combinedReports: ListingReport[] = [];
+        let combinedBlocked: BlockedUserRecord[] = [];
+        const fsIdSet = new Set<string>();
+        const countsAcc = { pending: 0, approved: 0, rejected: 0 };
+
+        if (googleAdmin) {
+          const fsData = await fetchAdminDashboardFirestore(statusParam);
+          fsData.listings.forEach((l) => fsIdSet.add(l.id));
+          combinedListings = [...fsData.listings];
+          combinedReports = [...fsData.reports];
+          combinedBlocked = [...fsData.blockedUsers];
+          countsAcc.pending += fsData.counts.pending;
+          countsAcc.approved += fsData.counts.approved;
+          countsAcc.rejected += fsData.counts.rejected;
         }
-        const data = (await res.json()) as {
-          ok?: boolean;
-          listings?: Listing[];
-          reports?: ListingReport[];
-          blockedUsers?: BlockedUserRecord[];
-          counts?: { pending: number; approved: number; rejected: number };
-        };
-        if (data.ok) {
-          setListings(Array.isArray(data.listings) ? data.listings : []);
-          setReports(Array.isArray(data.reports) ? data.reports : []);
-          setBlockedUsers(Array.isArray(data.blockedUsers) ? data.blockedUsers : []);
-          if (data.counts) setCounts(data.counts);
+
+        if (token) {
+          const res = await fetch(`/api/admin/queue?status=${statusParam}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (res.status === 401) {
+            setAdminToken('');
+            await fetchSessionStatus('');
+          } else {
+            const data = (await res.json()) as {
+              ok?: boolean;
+              listings?: Listing[];
+              reports?: ListingReport[];
+              blockedUsers?: BlockedUserRecord[];
+              counts?: { pending: number; approved: number; rejected: number };
+            };
+            if (data.ok) {
+              const seenIds = new Set(combinedListings.map((l) => l.id));
+              (data.listings || []).forEach((l) => {
+                if (!seenIds.has(l.id)) combinedListings.push(l);
+              });
+              combinedReports = [...combinedReports, ...(data.reports || [])];
+              const seenBlocked = new Set(combinedBlocked.map((b) => b.email.toLowerCase()));
+              (data.blockedUsers || []).forEach((b) => {
+                if (!seenBlocked.has(b.email.toLowerCase())) combinedBlocked.push(b);
+              });
+              if (data.counts && !googleAdmin) {
+                countsAcc.pending = data.counts.pending;
+                countsAcc.approved = data.counts.approved;
+                countsAcc.rejected = data.counts.rejected;
+              }
+            }
+          }
         }
+
+        setFirestoreIds(fsIdSet);
+        setListings(combinedListings);
+        setReports(combinedReports);
+        setBlockedUsers(combinedBlocked);
+        setCounts(countsAcc);
       } catch {
         setActionError('Failed to load moderation queue.');
       } finally {
@@ -152,10 +214,10 @@ export function AdminDashboardView({
   }, [fetchSessionStatus, adminToken]);
 
   useEffect(() => {
-    if (adminToken && sessionStatus?.authenticated) {
-      void fetchQueue(adminToken, activeTab);
+    if (isAuthenticatedAdmin) {
+      void fetchQueue(adminToken, isGoogleAdmin, activeTab);
     }
-  }, [adminToken, sessionStatus?.authenticated, activeTab, fetchQueue]);
+  }, [adminToken, isGoogleAdmin, isAuthenticatedAdmin, activeTab, fetchQueue]);
 
   const handleClaimAdmin = async (e: FormEvent) => {
     e.preventDefault();
@@ -211,6 +273,28 @@ export function AdminDashboardView({
     }
   };
 
+  const handleGoogleAdminLogin = async () => {
+    if (authSubmitting) return;
+    setAuthError('');
+    setAuthSubmitting(true);
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      if (
+        !cred.user.emailVerified ||
+        cred.user.email?.toLowerCase() !== ADMIN_OWNER_EMAIL.toLowerCase()
+      ) {
+        await signOut(auth).catch(() => {});
+        setAuthError(t.moderation.adminLoginSubtitle);
+        return;
+      }
+      setFirebaseAdminUser(cred.user);
+    } catch {
+      setAuthError(t.auth.googlePopupError);
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
+
   const handleAdminLogout = async () => {
     if (adminToken) {
       await fetch('/api/admin/logout', {
@@ -218,28 +302,61 @@ export function AdminDashboardView({
         headers: { Authorization: `Bearer ${adminToken}` },
       }).catch(() => {});
     }
+    if (isGoogleAdmin) {
+      await signOut(auth).catch(() => {});
+    }
     setAdminToken('');
     setListings([]);
     setActionSuccess('');
   };
 
+  const notifyModerationEmail = async (
+    id: string,
+    status: 'approved' | 'rejected',
+    reason?: string
+  ) => {
+    if (!adminToken) return;
+    const item = listings.find((l) => l.id === id);
+    if (!item?.ownerEmail) return;
+    await fetch('/api/admin/notify-listing-status', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        to: item.ownerEmail,
+        ownerName: item.contact?.contactName || item.ownerName || '',
+        listingTitle: item.titleAr || item.titleFr,
+        status,
+        reason,
+        lang,
+      }),
+    }).catch(() => {});
+  };
+
   const handleApprove = async (id: string) => {
-    if (!adminToken || busyId) return;
+    if (!isAuthenticatedAdmin || busyId) return;
     setBusyId(id);
     setActionError('');
     setActionSuccess('');
     try {
-      const res = await fetch(`/api/admin/listings/${encodeURIComponent(id)}/approve`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${adminToken}` },
-      });
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-      if (!res.ok || !data.ok) {
-        setActionError(data.error || 'Approval failed.');
-        return;
+      if (isGoogleAdmin && firestoreIds.has(id)) {
+        await adminApproveListingFirestore(id);
+        void notifyModerationEmail(id, 'approved');
+      } else if (adminToken) {
+        const res = await fetch(`/api/admin/listings/${encodeURIComponent(id)}/approve`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${adminToken}` },
+        });
+        const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+        if (!res.ok || !data.ok) {
+          setActionError(data.error || 'Approval failed.');
+          return;
+        }
       }
       setActionSuccess(t.moderation.statusApproved);
-      await fetchQueue(adminToken, activeTab);
+      await fetchQueue(adminToken, isGoogleAdmin, activeTab);
       await onModerationMutated();
     } finally {
       setBusyId(null);
@@ -247,7 +364,7 @@ export function AdminDashboardView({
   };
 
   const handleReject = async (id: string) => {
-    if (!adminToken || busyId) return;
+    if (!isAuthenticatedAdmin || busyId) return;
     const reason = (rejectReasonMap[id] || '').trim();
     if (reason.length < 3) {
       setActionError(t.moderation.adminRejectReasonPlaceholder);
@@ -257,22 +374,27 @@ export function AdminDashboardView({
     setActionError('');
     setActionSuccess('');
     try {
-      const res = await fetch(`/api/admin/listings/${encodeURIComponent(id)}/reject`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${adminToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ reason }),
-      });
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-      if (!res.ok || !data.ok) {
-        setActionError(data.error || 'Rejection failed.');
-        return;
+      if (isGoogleAdmin && firestoreIds.has(id)) {
+        await adminRejectListingFirestore(id, reason);
+        void notifyModerationEmail(id, 'rejected', reason);
+      } else if (adminToken) {
+        const res = await fetch(`/api/admin/listings/${encodeURIComponent(id)}/reject`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${adminToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ reason }),
+        });
+        const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+        if (!res.ok || !data.ok) {
+          setActionError(data.error || 'Rejection failed.');
+          return;
+        }
       }
       setRejectOpenId(null);
       setActionSuccess(t.moderation.statusRejected);
-      await fetchQueue(adminToken, activeTab);
+      await fetchQueue(adminToken, isGoogleAdmin, activeTab);
       await onModerationMutated();
     } finally {
       setBusyId(null);
@@ -280,49 +402,94 @@ export function AdminDashboardView({
   };
 
   const handleDeleteAndBan = async (id: string) => {
-    if (!adminToken || busyId) return;
+    if (!isAuthenticatedAdmin || busyId) return;
     const blockUser = banUserMap[id] ?? true;
+    const targetListing = listings.find((l) => l.id === id);
     setBusyId(id);
     setActionError('');
     setActionSuccess('');
     try {
-      const res = await fetch(`/api/admin/listings/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-        headers: {
-          Authorization: `Bearer ${adminToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
+      if (isGoogleAdmin && firestoreIds.has(id) && targetListing) {
+        await adminDeleteAndBanFirestore(targetListing, {
           blockUser,
           reason: 'Deleted by admin moderation',
-        }),
-      });
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-      if (!res.ok || !data.ok) {
-        setActionError(data.error || 'Deletion failed.');
-        return;
+        });
+        if (adminToken) {
+          const urls = [
+            ...targetListing.photos,
+            ...targetListing.videos.map((v) => v.url),
+          ];
+          if (urls.length > 0) {
+            void fetch('/api/admin/cloudinary/destroy', {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${adminToken}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({ urls }),
+            }).catch(() => {});
+          }
+        }
+      }
+      if (adminToken) {
+        const res = await fetch(`/api/admin/listings/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+          headers: {
+            Authorization: `Bearer ${adminToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            blockUser,
+            reason: 'Deleted by admin moderation',
+          }),
+        });
+        if (!isGoogleAdmin && !res.ok) {
+          const data = (await res.json().catch(() => ({}))) as { error?: string };
+          setActionError(data.error || 'Deletion failed.');
+          return;
+        }
       }
       setDeleteOpenId(null);
       setActionSuccess(t.landlordDash.deleteSuccess);
-      await fetchQueue(adminToken, activeTab);
+      await fetchQueue(adminToken, isGoogleAdmin, activeTab);
       await onModerationMutated();
     } finally {
       setBusyId(null);
     }
   };
 
-  const handleUnblockUser = async (email: string) => {
-    if (!adminToken) return;
-    const res = await fetch('/api/admin/unblock-user', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${adminToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ email }),
-    });
-    if (res.ok) {
-      await fetchQueue(adminToken, activeTab);
+  const handleUnblockUser = async (entry: BlockedUserRecord) => {
+    if (!isAuthenticatedAdmin) return;
+    if (isGoogleAdmin && entry.userId) {
+      await adminUnblockUserFirestore(entry.userId);
+    }
+    if (adminToken) {
+      await fetch('/api/admin/unblock-user', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ email: entry.email }),
+      });
+    }
+    await fetchQueue(adminToken, isGoogleAdmin, activeTab);
+  };
+
+  const handleSeedStarterListings = async () => {
+    if (!isGoogleAdmin || !firebaseAdminUser || seedingStarters) return;
+    setSeedingStarters(true);
+    setActionError('');
+    try {
+      await adminCreateStarterTemplatesFirestore(
+        firebaseAdminUser.uid,
+        firebaseAdminUser.displayName || 'LAHCEN OUKHOUAOU'
+      );
+      setActionSuccess(t.moderation.adminStarterSeedDone);
+      setActiveTab('pending');
+      await fetchQueue(adminToken, isGoogleAdmin, 'pending');
+    } finally {
+      setSeedingStarters(false);
     }
   };
 
@@ -361,7 +528,7 @@ export function AdminDashboardView({
               <span>{t.langToggleLabel}</span>
             </button>
 
-            {adminToken && sessionStatus?.authenticated && (
+            {isAuthenticatedAdmin && (
               <button
                 type="button"
                 onClick={handleAdminLogout}
@@ -381,8 +548,8 @@ export function AdminDashboardView({
           <div className="max-w-md mx-auto bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-600">
             {t.search.loadingMessage}
           </div>
-        ) : !adminToken || !sessionStatus?.authenticated ? (
-          /* Protected Admin Gate: First-Run Claim OR Admin Login */
+        ) : !isAuthenticatedAdmin ? (
+          /* Protected Admin Gate: Google Admin OR First-Run Claim / Admin Login */
           <div className="max-w-md mx-auto bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm space-y-6">
             <div className="space-y-2">
               <div className="w-11 h-11 rounded-xl bg-teal-50 border border-teal-200 flex items-center justify-center">
@@ -409,6 +576,24 @@ export function AdminDashboardView({
                 {authError}
               </div>
             )}
+
+            <button
+              type="button"
+              disabled={authSubmitting}
+              onClick={() => void handleGoogleAdminLogin()}
+              data-testid="admin-google-login-btn"
+              className="w-full py-2.5 px-4 text-xs sm:text-sm font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg shadow-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
+            >
+              <ShieldCheck className="w-4 h-4 text-teal-700" aria-hidden="true" />
+              <span>{t.moderation.adminGoogleBtn}</span>
+            </button>
+
+            <div className="relative flex items-center justify-center">
+              <span className="absolute inset-x-0 h-px bg-slate-200" aria-hidden="true" />
+              <span className="relative bg-white px-3 text-[11px] font-medium text-slate-500">
+                {t.auth.orDivider}
+              </span>
+            </div>
 
             {sessionStatus && !sessionStatus.configured ? (
               <form onSubmit={handleClaimAdmin} className="space-y-4">
@@ -518,11 +703,25 @@ export function AdminDashboardView({
         ) : (
           /* Authenticated Moderation Queue */
           <div className="space-y-6">
-            <div className="space-y-1">
-              <h1 className="text-2xl font-extrabold text-slate-900">
-                {t.moderation.adminTitle}
-              </h1>
-              <p className="text-sm text-slate-600">{t.moderation.adminSubtitle}</p>
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div className="space-y-1">
+                <h1 className="text-2xl font-extrabold text-slate-900">
+                  {t.moderation.adminTitle}
+                </h1>
+                <p className="text-sm text-slate-600">{t.moderation.adminSubtitle}</p>
+              </div>
+              {isGoogleAdmin && counts.pending + counts.approved + counts.rejected === 0 && (
+                <button
+                  type="button"
+                  disabled={seedingStarters}
+                  onClick={() => void handleSeedStarterListings()}
+                  data-testid="admin-seed-starters-btn"
+                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-teal-900 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  <PlusCircle className="w-4 h-4 text-teal-700" aria-hidden="true" />
+                  <span>{t.moderation.adminStarterSeedBtn}</span>
+                </button>
+              )}
             </div>
 
             {actionError && (
@@ -628,7 +827,7 @@ export function AdminDashboardView({
                       </div>
                       <button
                         type="button"
-                        onClick={() => void handleUnblockUser(entry.email)}
+                        onClick={() => void handleUnblockUser(entry)}
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 rounded-lg cursor-pointer"
                       >
                         <UserCheck className="w-3.5 h-3.5" aria-hidden="true" />

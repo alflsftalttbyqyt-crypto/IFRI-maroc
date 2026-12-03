@@ -315,3 +315,137 @@ export async function sendVerificationEmailViaGmail(params: {
     };
   }
 }
+
+export function buildModerationStatusEmailContent(params: {
+  ownerName?: string;
+  listingTitle: string;
+  status: 'approved' | 'rejected';
+  reason?: string;
+  lang?: 'ar' | 'fr';
+}) {
+  const lang = params.lang === 'fr' ? 'fr' : 'ar';
+  const safeOwner = escapeHtml((params.ownerName || '').trim());
+  const safeTitle = escapeHtml((params.listingTitle || '').trim() || 'IFRI Listing');
+  const safeReason = escapeHtml((params.reason || '').trim());
+
+  if (lang === 'fr') {
+    const greeting = safeOwner ? `Bonjour ${safeOwner},` : 'Bonjour,';
+    if (params.status === 'approved') {
+      return {
+        subject: `Annonce approuvée et publiée sur IFRI — ${safeTitle}`,
+        text: `${greeting}\n\nVotre annonce "${params.listingTitle}" a été approuvée par l'administrateur et est désormais visible aux chercheurs de logement à Errachidia.`,
+        html: `
+          <div dir="ltr" style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;color:#0f172a;">
+            <h2 style="margin:0 0 12px;color:#0f766e;">IFRI — Errachidia</h2>
+            <p style="margin:0 0 12px;font-size:15px;line-height:1.6;">${greeting}</p>
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;">Bonne nouvelle : votre annonce <strong>${safeTitle}</strong> a été approuvée et publiée publiquement sur la plateforme IFRI.</p>
+          </div>
+        `,
+      };
+    }
+
+    return {
+      subject: `Annonce refusée lors de la modération IFRI — ${safeTitle}`,
+      text: `${greeting}\n\nVotre annonce "${params.listingTitle}" n'a pas été approuvée.${params.reason ? `\nMotif : ${params.reason}` : ''}\nVous pouvez la modifier depuis votre espace propriétaire puis la soumettre à nouveau.`,
+      html: `
+        <div dir="ltr" style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;color:#0f172a;">
+          <h2 style="margin:0 0 12px;color:#be123c;">IFRI — Errachidia</h2>
+          <p style="margin:0 0 12px;font-size:15px;line-height:1.6;">${greeting}</p>
+          <p style="margin:0 0 12px;font-size:15px;line-height:1.6;">Votre annonce <strong>${safeTitle}</strong> a été refusée lors de la pré-modération.</p>
+          ${safeReason ? `<div style="margin:14px 0;padding:12px;background:#fff1f2;border:1px solid #fecdd3;border-radius:8px;font-size:14px;color:#881337;"><strong>Motif :</strong> ${safeReason}</div>` : ''}
+        </div>
+      `,
+    };
+  }
+
+  const greeting = safeOwner ? `مرحبًا ${safeOwner}،` : 'مرحبًا،';
+  if (params.status === 'approved') {
+    return {
+      subject: `تمت الموافقة على إعلانك ونشره في منصة IFRI — ${safeTitle}`,
+      text: `${greeting}\n\nتمت مراجعة والموافقة على إعلانك "${params.listingTitle}" وأصبح ظاهرًا الآن للطلبة والباحثين عن سكن في الرشيدية.`,
+      html: `
+        <div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;color:#0f172a;">
+          <h2 style="margin:0 0 12px;color:#0f766e;">منصة IFRI — الرشيدية</h2>
+          <p style="margin:0 0 12px;font-size:15px;line-height:1.7;">${greeting}</p>
+          <p style="margin:0 0 14px;font-size:15px;line-height:1.7;">نبشّرك بأنه تمت الموافقة على إعلانك <strong>${safeTitle}</strong> ونشره للعموم في مدينة الرشيدية.</p>
+        </div>
+      `,
+    };
+  }
+
+  return {
+    subject: `تحديث حول إعلانك في منصة IFRI — ${safeTitle}`,
+    text: `${greeting}\n\nتعذر قبول إعلانك "${params.listingTitle}" أثناء المراجعة.${params.reason ? `\nالسبب: ${params.reason}` : ''}\nيمكنك تعديل الإعلان من لوحة المالك لإعادة إرساله للمراجعة.`,
+    html: `
+      <div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;color:#0f172a;">
+        <h2 style="margin:0 0 12px;color:#be123c;">منصة IFRI — الرشيدية</h2>
+        <p style="margin:0 0 12px;font-size:15px;line-height:1.7;">${greeting}</p>
+        <p style="margin:0 0 12px;font-size:15px;line-height:1.7;">تم رفض إعلانك <strong>${safeTitle}</strong> خلال المراجعة القبلية.</p>
+        ${safeReason ? `<div style="margin:14px 0;padding:12px;background:#fff1f2;border:1px solid #fecdd3;border-radius:8px;font-size:14px;color:#881337;"><strong>سبب الرفض:</strong> ${safeReason}</div>` : ''}
+      </div>
+    `,
+  };
+}
+
+export async function sendListingModerationEmailViaGmail(params: {
+  to: string;
+  ownerName?: string;
+  listingTitle: string;
+  status: 'approved' | 'rejected';
+  reason?: string;
+  lang?: 'ar' | 'fr';
+  gmailUser?: string;
+  gmailAppPassword?: string;
+  transporter?: MailTransporter;
+}): Promise<SendEmailResult> {
+  if (!isValidEmailAddress(params.to)) {
+    return { ok: false, status: 400, errorCode: 'smtp_error' };
+  }
+
+  const envCreds = resolveGmailCredentials();
+  const gmailUser = (params.gmailUser ?? envCreds.user).trim();
+  const gmailAppPassword = (params.gmailAppPassword ?? envCreds.appPassword)
+    .replace(/\s+/g, '')
+    .trim();
+
+  if (!gmailUser || !gmailAppPassword) {
+    return {
+      ok: false,
+      status: 503,
+      errorCode: 'missing_credentials',
+    };
+  }
+
+  const content = buildModerationStatusEmailContent({
+    ownerName: params.ownerName,
+    listingTitle: params.listingTitle,
+    status: params.status,
+    reason: params.reason,
+    lang: params.lang,
+  });
+
+  const transporter =
+    params.transporter ?? createGmailTransporter(gmailUser, gmailAppPassword);
+
+  try {
+    const info = await transporter.sendMail({
+      from: `IFRI Errachidia <${gmailUser}>`,
+      to: normalizeEmail(params.to),
+      subject: content.subject,
+      text: content.text,
+      html: content.html,
+    });
+
+    return {
+      ok: true,
+      status: 200,
+      messageId: info?.messageId,
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 502,
+      errorCode: 'smtp_error',
+    };
+  }
+}

@@ -4,8 +4,8 @@ import { validateMediaFileMeta } from '../utils/listings';
 
 export const INTEGRATION_CONFIG = {
   mode: 'production-moderation' as 'demo-local' | 'production-moderation',
-  databaseProvider: 'Server JSON Store + Moderation API (/api/listings, /api/admin)',
-  mediaUploadProvider: 'Server Confined File Storage (/api/media/upload -> /uploads/*)',
+  databaseProvider: 'Firebase Firestore + Server Moderation API (/api/listings, /api/admin)',
+  mediaUploadProvider: 'Cloudinary Cloud Storage (/api/media/upload -> https://res.cloudinary.com/...)',
   mapsProvider: 'Google Maps Platform (@vis.gl/react-google-maps)',
 };
 

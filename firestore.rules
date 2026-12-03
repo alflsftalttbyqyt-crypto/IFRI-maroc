@@ -1,0 +1,594 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Phase 3: Global Primitives ----
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isEmailVerified() &&
+        request.auth.token.email == 'lhcenoukhwawou500@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isEmailVerified() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isNotBlocked() {
+      return isSignedIn() &&
+        !exists(/databases/$(database)/documents/blockedUsers/$(request.auth.uid));
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDistrict(district) {
+      return district is string && district in [
+        'hay_mohammadi',
+        'targa_jedida',
+        'boutalamine',
+        'ain_el_ati',
+        'hay_massira',
+        'centre_ville',
+        'hay_lhabitat',
+        'oulad_el_haj',
+        'route_meknes',
+        'pres_fste'
+      ];
+    }
+
+    function isValidPropertyType(pt) {
+      return pt is string && pt in ['studio', 'room', 'apartment', 'house', 'shared'];
+    }
+
+    function isValidAmenities(amenities) {
+      return amenities is list &&
+        amenities.size() <= 9 &&
+        amenities.hasOnly([
+          'wifi',
+          'ac',
+          'water_heater',
+          'furnished',
+          'kitchen',
+          'washing_machine',
+          'balcony',
+          'parking',
+          'near_university'
+        ]);
+    }
+
+    function isValidPhotos(photos) {
+      return photos is list &&
+        photos.size() <= 8 &&
+        (photos.size() == 0 || (photos[0] is string && photos[0].size() >= 1 && photos[0].size() <= 500));
+    }
+
+    function isValidVideos(videos) {
+      return videos is list &&
+        videos.size() <= 3 &&
+        (
+          videos.size() == 0 ||
+          (
+            videos[0] is map &&
+            videos[0].keys().hasAll(['id', 'type', 'url']) &&
+            videos[0].keys().hasOnly(['id', 'type', 'url', 'captionAr', 'captionFr', 'sizeBytes', 'mimeType']) &&
+            videos[0].id is string && videos[0].id.size() <= 128 &&
+            videos[0].type == 'video' &&
+            videos[0].url is string && videos[0].url.size() <= 500
+          )
+        );
+    }
+
+    function isValidCoordinates(coords) {
+      return coords is map &&
+        coords.keys().hasAll(['lat', 'lng']) &&
+        coords.keys().hasOnly(['lat', 'lng']) &&
+        coords.lat is number && coords.lat >= 31.80 && coords.lat <= 32.05 &&
+        coords.lng is number && coords.lng >= -4.55 && coords.lng <= -4.30;
+    }
+
+    function isValidContact(contact) {
+      return contact is map &&
+        contact.keys().hasAll([
+          'contactName',
+          'phone',
+          'whatsapp',
+          'email',
+          'sharePhone',
+          'shareWhatsapp',
+          'shareEmail',
+          'preferredHoursAr',
+          'preferredHoursFr'
+        ]) &&
+        contact.keys().hasOnly([
+          'contactName',
+          'phone',
+          'whatsapp',
+          'email',
+          'sharePhone',
+          'shareWhatsapp',
+          'shareEmail',
+          'preferredHoursAr',
+          'preferredHoursFr'
+        ]) &&
+        contact.contactName is string && contact.contactName.size() >= 1 && contact.contactName.size() <= 120 &&
+        contact.phone is string && contact.phone.size() <= 40 &&
+        contact.whatsapp is string && contact.whatsapp.size() <= 40 &&
+        contact.email is string && contact.email.size() <= 200 &&
+        contact.sharePhone is bool &&
+        contact.shareWhatsapp is bool &&
+        contact.shareEmail is bool &&
+        contact.preferredHoursAr is string && contact.preferredHoursAr.size() <= 120 &&
+        contact.preferredHoursFr is string && contact.preferredHoursFr.size() <= 120;
+    }
+
+    // ---- Pillar 2: Validation Blueprints ----
+
+    function isValidUserPublic(data, userId) {
+      return data.keys().hasAll(['id', 'name', 'role', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'role', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.id == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.role in ['student', 'landlord'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data, userId) {
+      return data.keys().hasAll(['userId', 'email', 'phone', 'emailVerified', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'email', 'phone', 'emailVerified', 'updatedAt']) &&
+        isValidId(data.userId) &&
+        data.userId == userId &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.phone is string && data.phone.size() <= 40 &&
+        data.emailVerified is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFavorite(data, userId, listingId) {
+      return data.keys().hasAll(['userId', 'listingId', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'listingId', 'createdAt']) &&
+        isValidId(data.userId) &&
+        data.userId == userId &&
+        isValidId(data.listingId) &&
+        data.listingId == listingId &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidListing(data, listingId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'ownerName',
+          'city',
+          'district',
+          'addressAr',
+          'addressFr',
+          'titleAr',
+          'titleFr',
+          'descriptionAr',
+          'descriptionFr',
+          'priceMAD',
+          'rooms',
+          'propertyType',
+          'amenities',
+          'photos',
+          'videos',
+          'coordinates',
+          'contact',
+          'available',
+          'status',
+          'reportsCount',
+          'legalConfirmed',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'ownerName',
+          'city',
+          'district',
+          'addressAr',
+          'addressFr',
+          'titleAr',
+          'titleFr',
+          'descriptionAr',
+          'descriptionFr',
+          'priceMAD',
+          'rooms',
+          'propertyType',
+          'amenities',
+          'photos',
+          'videos',
+          'coordinates',
+          'contact',
+          'available',
+          'status',
+          'rejectionReason',
+          'reportsCount',
+          'legalConfirmed',
+          'moderatedAt',
+          'lastReportedAt',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == listingId &&
+        isValidId(data.ownerId) &&
+        data.ownerName is string && data.ownerName.size() <= 120 &&
+        data.city == 'Errachidia' &&
+        isValidDistrict(data.district) &&
+        data.addressAr is string && data.addressAr.size() >= 1 && data.addressAr.size() <= 240 &&
+        data.addressFr is string && data.addressFr.size() >= 1 && data.addressFr.size() <= 240 &&
+        data.titleAr is string && data.titleAr.size() >= 4 && data.titleAr.size() <= 160 &&
+        data.titleFr is string && data.titleFr.size() >= 4 && data.titleFr.size() <= 160 &&
+        data.descriptionAr is string && data.descriptionAr.size() >= 10 && data.descriptionAr.size() <= 2500 &&
+        data.descriptionFr is string && data.descriptionFr.size() >= 10 && data.descriptionFr.size() <= 2500 &&
+        data.priceMAD is number && data.priceMAD >= 50 && data.priceMAD <= 100000 &&
+        data.rooms is int && data.rooms >= 1 && data.rooms <= 20 &&
+        isValidPropertyType(data.propertyType) &&
+        isValidAmenities(data.amenities) &&
+        isValidPhotos(data.photos) &&
+        isValidVideos(data.videos) &&
+        isValidCoordinates(data.coordinates) &&
+        isValidContact(data.contact) &&
+        data.available is bool &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() >= 3 && data.rejectionReason.size() <= 500)) &&
+        data.reportsCount is int && data.reportsCount >= 0 && data.reportsCount <= 10000 &&
+        data.legalConfirmed == true &&
+        (!('moderatedAt' in data) || data.moderatedAt is timestamp) &&
+        (!('lastReportedAt' in data) || data.lastReportedAt is timestamp) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInquiry(data, inquiryId) {
+      return data.keys().hasAll([
+          'id',
+          'listingId',
+          'landlordId',
+          'studentId',
+          'studentName',
+          'studentPhone',
+          'studentEmail',
+          'message',
+          'moveInDate',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'listingId',
+          'landlordId',
+          'studentId',
+          'studentName',
+          'studentPhone',
+          'studentEmail',
+          'message',
+          'moveInDate',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == inquiryId &&
+        isValidId(data.listingId) &&
+        isValidId(data.landlordId) &&
+        isValidId(data.studentId) &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+        data.studentPhone is string && data.studentPhone.size() >= 6 && data.studentPhone.size() <= 40 &&
+        data.studentEmail is string && data.studentEmail.size() >= 3 && data.studentEmail.size() <= 200 &&
+        data.message is string && data.message.size() >= 2 && data.message.size() <= 1500 &&
+        data.moveInDate is string && data.moveInDate.size() >= 4 && data.moveInDate.size() <= 32 &&
+        data.status in ['pending', 'replied'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidListingReport(data, reportId) {
+      return data.keys().hasAll(['id', 'listingId', 'reporterId', 'reporterEmail', 'reason', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'listingId', 'reporterId', 'reporterEmail', 'reason', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.id == reportId &&
+        isValidId(data.listingId) &&
+        isValidId(data.reporterId) &&
+        data.reporterId == request.auth.uid &&
+        data.reporterEmail is string && data.reporterEmail.size() <= 200 &&
+        data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 400 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidBlockedUser(data, blockId) {
+      return data.keys().hasAll(['userId', 'email', 'reason', 'blockedAt']) &&
+        data.keys().hasOnly(['userId', 'email', 'reason', 'blockedAt']) &&
+        isValidId(data.userId) &&
+        data.userId == blockId &&
+        data.email is string && data.email.size() <= 200 &&
+        data.reason is string && data.reason.size() <= 300 &&
+        data.blockedAt is timestamp;
+    }
+
+    // ---- Users (Split Public + Private PII + Favorites Subcollection) ----
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create: if isEmailVerified() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserPublic(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isEmailVerified() &&
+        isValidId(userId) &&
+        isValidUserPublic(incoming(), userId) && (
+          isAdmin() || (
+            isOwner(userId) &&
+            incoming().id == existing().id &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+
+      match /private/info {
+        allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isEmailVerified() &&
+          isValidId(userId) &&
+          isOwner(userId) &&
+          isValidUserPrivate(incoming(), userId) &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if isEmailVerified() &&
+          isValidId(userId) &&
+          isValidUserPrivate(incoming(), userId) && (
+            isAdmin() || (
+              isOwner(userId) &&
+              incoming().userId == existing().userId &&
+              incoming().updatedAt == request.time &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'emailVerified', 'updatedAt'])
+            )
+          );
+        allow delete: if isValidId(userId) && isAdmin();
+      }
+
+      match /favorites/{listingId} {
+        allow get: if isValidId(userId) && isValidId(listingId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isEmailVerified() &&
+          isValidId(userId) &&
+          isValidId(listingId) &&
+          isOwner(userId) &&
+          isValidFavorite(incoming(), userId, listingId) &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId));
+        allow delete: if isEmailVerified() &&
+          isValidId(userId) &&
+          isValidId(listingId) &&
+          (isOwner(userId) || isAdmin());
+      }
+    }
+
+    // ---- Listings (Strict Manual Pre-Moderation) ----
+
+    match /listings/{listingId} {
+      allow get: if isValidId(listingId) && (
+        existing().status == 'approved' ||
+        (isSignedIn() && existing().ownerId == request.auth.uid) ||
+        isAdmin()
+      );
+
+      allow list: if existing().status == 'approved' ||
+        (isSignedIn() && existing().ownerId == request.auth.uid) ||
+        isBootstrappedAdmin();
+
+      allow create: if isEmailVerified() &&
+        isValidId(listingId) &&
+        isValidListing(incoming(), listingId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().reportsCount == 0 &&
+        !('rejectionReason' in incoming()) &&
+        !('moderatedAt' in incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isNotBlocked();
+
+      allow update: if isEmailVerified() &&
+        isValidId(listingId) &&
+        isValidListing(incoming(), listingId) && (
+          // Action 1: Admin Moderation (Approve / Reject / Revert)
+          (
+            isAdmin() &&
+            incoming().id == existing().id &&
+            incoming().ownerId == existing().ownerId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'rejectionReason',
+              'reportsCount',
+              'moderatedAt',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 2: Owner toggles availability only (keeps approved/pending status; blocked on rejected)
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().status != 'rejected' &&
+            isNotBlocked() &&
+            incoming().ownerId == existing().ownerId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().status == existing().status &&
+            incoming().updatedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['available', 'updatedAt'])
+          ) ||
+          // Action 3: Owner full edit (ALWAYS resets status to pending for re-inspection)
+          (
+            existing().ownerId == request.auth.uid &&
+            isNotBlocked() &&
+            incoming().ownerId == existing().ownerId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().status == 'pending' &&
+            incoming().reportsCount == existing().reportsCount &&
+            !('rejectionReason' in incoming()) &&
+            incoming().updatedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'district',
+              'addressAr',
+              'addressFr',
+              'titleAr',
+              'titleFr',
+              'descriptionAr',
+              'descriptionFr',
+              'priceMAD',
+              'rooms',
+              'propertyType',
+              'amenities',
+              'photos',
+              'videos',
+              'coordinates',
+              'contact',
+              'available',
+              'status',
+              'rejectionReason',
+              'legalConfirmed',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 4: Public Safety Report (+1 reportsCount, auto-revert to pending at 3+)
+          (
+            existing().status == 'approved' &&
+            incoming().ownerId == existing().ownerId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().reportsCount == existing().reportsCount + 1 &&
+            incoming().lastReportedAt == request.time &&
+            incoming().updatedAt == request.time &&
+            incoming().status == (incoming().reportsCount >= 3 ? 'pending' : 'approved') &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'reportsCount',
+              'lastReportedAt',
+              'status',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isEmailVerified() &&
+        isValidId(listingId) &&
+        (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // ---- Student Visit Inquiries ----
+
+    match /inquiries/{inquiryId} {
+      allow get: if isSignedIn() && isValidId(inquiryId) && (
+        existing().studentId == request.auth.uid ||
+        existing().landlordId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        existing().studentId == request.auth.uid ||
+        existing().landlordId == request.auth.uid ||
+        isBootstrappedAdmin()
+      );
+
+      allow create: if isEmailVerified() &&
+        isValidId(inquiryId) &&
+        isValidInquiry(incoming(), inquiryId) &&
+        incoming().studentId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/listings/$(incoming().listingId)) &&
+        get(/databases/$(database)/documents/listings/$(incoming().listingId)).data.status == 'approved' &&
+        get(/databases/$(database)/documents/listings/$(incoming().listingId)).data.ownerId == incoming().landlordId;
+
+      allow update: if isEmailVerified() &&
+        isValidId(inquiryId) &&
+        isValidInquiry(incoming(), inquiryId) && (
+          isAdmin() || (
+            existing().landlordId == request.auth.uid &&
+            existing().status == 'pending' &&
+            incoming().status == 'replied' &&
+            incoming().id == existing().id &&
+            incoming().listingId == existing().listingId &&
+            incoming().landlordId == existing().landlordId &&
+            incoming().studentId == existing().studentId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(inquiryId) && isAdmin();
+    }
+
+    // ---- Listing Reports ----
+
+    match /listingReports/{reportId} {
+      allow get: if isValidId(reportId) && isAdmin();
+      allow list: if isBootstrappedAdmin();
+      allow create: if isEmailVerified() &&
+        isValidId(reportId) &&
+        isValidListingReport(incoming(), reportId) &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/listings/$(incoming().listingId)) &&
+        get(/databases/$(database)/documents/listings/$(incoming().listingId)).data.status == 'approved';
+      allow delete: if isValidId(reportId) && isAdmin();
+    }
+
+    // ---- Blocked Users ----
+
+    match /blockedUsers/{blockId} {
+      allow get: if isSignedIn() && isValidId(blockId) && (isOwner(blockId) || isAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create, update: if isValidId(blockId) &&
+        isAdmin() &&
+        isValidBlockedUser(incoming(), blockId) &&
+        incoming().blockedAt == request.time;
+      allow delete: if isValidId(blockId) && isAdmin();
+    }
+
+    // ---- Admins (Read-only for authenticated self check; managed console-side) ----
+
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (isOwner(adminId) || isBootstrappedAdmin());
+      allow list: if false;
+      allow write: if false;
+    }
+  }
+}

@@ -44,6 +44,7 @@ import {
   validateListingDraft,
 } from '../utils/listings';
 import { ErrachidiaMap } from './ErrachidiaMap';
+import { TermsPrivacyModal } from './TermsPrivacyModal';
 
 interface LandlordDashboardViewProps {
   lang: Language;
@@ -109,6 +110,7 @@ export function LandlordDashboardView({
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [mediaErrors, setMediaErrors] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [termsOpen, setTermsOpen] = useState(false);
 
   const [contactName, setContactName] = useState(
     user?.name.split('/')[0].trim() || 'مالك سكن بالرشيدية'
@@ -973,7 +975,7 @@ export function LandlordDashboardView({
           </div>
 
           {/* Mandatory Legal Compliance Agreement */}
-          <div className="p-4 bg-amber-50/70 border border-amber-200 rounded-xl">
+          <div className="p-4 bg-amber-50/70 border border-amber-200 rounded-xl space-y-2">
             <label className="flex items-start gap-3 text-xs sm:text-sm text-slate-800 cursor-pointer leading-relaxed">
               <input
                 type="checkbox"
@@ -984,7 +986,23 @@ export function LandlordDashboardView({
               />
               <span className="font-medium">{t.moderation.legalAgreementLabel}</span>
             </label>
+            <div className="ps-7">
+              <button
+                type="button"
+                onClick={() => setTermsOpen(true)}
+                className="text-xs font-semibold text-teal-800 underline hover:text-teal-900 cursor-pointer"
+              >
+                {t.footer.termsLink}
+              </button>
+            </div>
           </div>
+
+          <TermsPrivacyModal
+            open={termsOpen}
+            lang={lang}
+            t={t}
+            onClose={() => setTermsOpen(false)}
+          />
 
           <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
             <button

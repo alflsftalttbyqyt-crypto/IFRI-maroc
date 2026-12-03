@@ -1,6 +1,15 @@
 import {createRoot} from 'react-dom/client';
+import {registerSW} from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
+
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  try {
+    registerSW({immediate: true});
+  } catch {
+    // Ignore SW registration issues in restricted environments
+  }
+}
 
 (window as unknown as {gm_authFailure?: () => void}).gm_authFailure = () => {
   window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));

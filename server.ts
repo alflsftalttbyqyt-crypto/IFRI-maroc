@@ -8,12 +8,19 @@ import {
   generateSixDigitCode,
   isValidEmailAddress,
   normalizeEmail,
+  sendListingModerationEmailViaGmail,
   sendVerificationEmailViaGmail,
 } from './server/emailVerification.ts';
 import {
   AdminSessionManager,
+  detectValidMediaBuffer,
   ModerationStore,
 } from './server/moderationStore.ts';
+import {
+  deleteCloudinaryAssetsByUrls,
+  resolveCloudinaryConfig,
+  uploadValidatedMediaToCloudinary,
+} from './server/cloudinaryMedia.ts';
 import type { Listing, ModerationStatus } from './src/types/housing.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -106,13 +113,14 @@ export function createApp() {
   });
 
   // Upload JPG, PNG, WEBP images (<=5MB) or MP4 videos (<=25MB)
+  // Uses Cloudinary when configured, with local confined fallback if unset
   app.post(
     '/api/media/upload',
     express.raw({
       type: ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'video/mp4'],
       limit: '26mb',
     }),
-    (req, res) => {
+    async (req, res) => {
       const ownerEmailHeader =
         typeof req.headers['x-owner-email'] === 'string' ? req.headers['x-owner-email'] : undefined;
       const ownerIdHeader =
@@ -137,6 +145,38 @@ export function createApp() {
 
       const contentType =
         typeof req.headers['content-type'] === 'string' ? req.headers['content-type'] : '';
+
+      const detected = detectValidMediaBuffer(req.body, contentType);
+      if (!detected.ok) {
+        res.status(detected.status).json({ ok: false, error: detected.error });
+        return;
+      }
+
+      const cloudConfig = resolveCloudinaryConfig();
+      if (cloudConfig.configured) {
+        const cloudResult = await uploadValidatedMediaToCloudinary({
+          buffer: req.body,
+          kind: detected.kind,
+          ext: detected.ext,
+          mimeType: detected.mimeType,
+          config: cloudConfig,
+        });
+        if (!cloudResult.ok) {
+          res.status(cloudResult.status).json({ ok: false, error: cloudResult.error });
+          return;
+        }
+        res.status(201).json({
+          ok: true,
+          url: cloudResult.url,
+          publicId: cloudResult.publicId,
+          provider: 'cloudinary',
+          kind: cloudResult.kind,
+          mimeType: cloudResult.mimeType,
+          sizeBytes: cloudResult.sizeBytes,
+        });
+        return;
+      }
+
       const saved = moderationStore.saveMediaFile(req.body, contentType);
       if (!saved.ok) {
         res.status(saved.status).json({ ok: false, error: saved.error });
@@ -146,6 +186,7 @@ export function createApp() {
       res.status(201).json({
         ok: true,
         url: saved.url,
+        provider: 'local',
         kind: saved.kind,
         mimeType: saved.mimeType,
         sizeBytes: saved.sizeBytes,
@@ -379,6 +420,15 @@ export function createApp() {
       res.status(404).json({ ok: false, error: 'Listing not found.' });
       return;
     }
+    if (approved.ownerEmail) {
+      void sendListingModerationEmailViaGmail({
+        to: approved.ownerEmail,
+        ownerName: approved.contact?.contactName || approved.ownerName,
+        listingTitle: approved.titleAr || approved.titleFr,
+        status: 'approved',
+        lang: 'ar',
+      });
+    }
     res.status(200).json({ ok: true, listing: approved });
   });
 
@@ -390,7 +440,50 @@ export function createApp() {
       res.status(result.status).json({ ok: false, error: result.error });
       return;
     }
+    if (result.listing.ownerEmail) {
+      void sendListingModerationEmailViaGmail({
+        to: result.listing.ownerEmail,
+        ownerName: result.listing.contact?.contactName || result.listing.ownerName,
+        listingTitle: result.listing.titleAr || result.listing.titleFr,
+        status: 'rejected',
+        reason,
+        lang: 'ar',
+      });
+    }
     res.status(200).json({ ok: true, listing: result.listing });
+  });
+
+  app.post('/api/admin/notify-listing-status', requireAdminAuth, async (req, res) => {
+    const body = (req.body ?? {}) as {
+      to?: unknown;
+      ownerName?: unknown;
+      listingTitle?: unknown;
+      status?: unknown;
+      reason?: unknown;
+      lang?: unknown;
+    };
+    const to = typeof body.to === 'string' ? body.to : '';
+    const ownerName = typeof body.ownerName === 'string' ? body.ownerName.slice(0, 100) : '';
+    const listingTitle =
+      typeof body.listingTitle === 'string' ? body.listingTitle.slice(0, 160) : '';
+    const status = body.status === 'rejected' ? 'rejected' : 'approved';
+    const reason = typeof body.reason === 'string' ? body.reason.slice(0, 500) : '';
+    const lang: 'ar' | 'fr' = body.lang === 'fr' ? 'fr' : 'ar';
+
+    if (!isValidEmailAddress(to)) {
+      res.status(400).json({ ok: false, error: 'Invalid recipient email.' });
+      return;
+    }
+
+    const emailRes = await sendListingModerationEmailViaGmail({
+      to,
+      ownerName,
+      listingTitle,
+      status,
+      reason,
+      lang,
+    });
+    res.status(200).json({ ok: true, emailSent: emailRes.ok });
   });
 
   app.delete('/api/admin/listings/:id', requireAdminAuth, (req, res) => {
@@ -402,7 +495,19 @@ export function createApp() {
       res.status(result.status).json({ ok: false, error: result.error });
       return;
     }
+    if (result.deletedMediaUrls.length > 0) {
+      void deleteCloudinaryAssetsByUrls(result.deletedMediaUrls);
+    }
     res.status(200).json(result);
+  });
+
+  app.post('/api/admin/cloudinary/destroy', requireAdminAuth, async (req, res) => {
+    const body = (req.body ?? {}) as { urls?: unknown };
+    const urls = Array.isArray(body.urls)
+      ? body.urls.filter((u): u is string => typeof u === 'string').slice(0, 20)
+      : [];
+    const deleted = await deleteCloudinaryAssetsByUrls(urls);
+    res.status(200).json({ ok: true, deleted });
   });
 
   app.post('/api/admin/unblock-user', requireAdminAuth, (req, res) => {

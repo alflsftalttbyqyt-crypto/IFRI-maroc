@@ -160,19 +160,34 @@ export function resolveGmailCredentials(env: NodeJS.ProcessEnv = process.env): {
   user: string;
   appPassword: string;
 } {
-  const user = (env.GMAIL_USER || '').trim();
-  const appPassword = (env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '').trim();
+  const user = (env.MAIL_FROM || '').trim();
+  const appPassword = (env.BREVO_API_KEY || '').trim();
   return { user, appPassword };
 }
 
-export function createGmailTransporter(user: string, appPassword: string): MailTransporter {
-  return nodemailer.createTransport({
-    service: 'gmail',
-    auth: {
-      user,
-      pass: appPassword,
+export function createGmailTransporter(user: string, apiKey: string): MailTransporter {
+  return {
+    async sendMail(mail) {
+      const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: { 'api-key': apiKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sender: { name: 'IFRI Errachidia', email: user },
+          to: [{ email: mail.to }],
+          subject: mail.subject,
+          textContent: mail.text,
+          htmlContent: mail.html,
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!res.ok) {
+        console.error('Brevo error:', res.status, await res.text());
+        throw new Error('Brevo send failed');
+      }
+      const data = (await res.json()) as { messageId?: string };
+      return { messageId: data.messageId };
     },
-  });
+  };
 }
 
 export function buildVerificationEmailContent(params: {
